@@ -159,6 +159,7 @@ struct SandboxTokenView: View {
     @State private var statusMessage: String?
     @State private var helperToken = Hotd0g.lastHelperToken
     @State private var isActivating = false
+    @State private var luManualToken = ""
 
     var body: some View {
         List {
@@ -215,6 +216,19 @@ struct SandboxTokenView: View {
                     pasteFromClipboard()
                 } label: {
                     Label(L("Paste Token from Clipboard"), systemImage: "doc.on.clipboard")
+                }
+                // Manual paste fallback: the system paste menu (long-press → Paste)
+                // is a user-initiated action and is not blocked by the programmatic
+                // "Paste from Other Apps" permission check on iOS 16+.
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField(L("Or paste token here, then tap Import"), text: $luManualToken)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button(L("Import Token from Field")) {
+                        luImportToken(luManualToken)
+                    }
+                    .disabled(luManualToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if !paths.isEmpty {
                     Button(role: .destructive) {
@@ -307,18 +321,32 @@ struct SandboxTokenView: View {
     }
 
     private func pasteFromClipboard() {
-        guard let raw = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+        let pb = UIPasteboard.general
+        // hasStrings does not require the "Paste from Other Apps" permission.
+        guard pb.hasStrings else {
+            statusMessage = L("Clipboard is empty or holds no text.")
+            return
+        }
+        guard let raw = pb.string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else {
-            statusMessage = L("Clipboard is empty.")
+            // hasStrings == true but string == nil → iOS denied clipboard access.
+            statusMessage = L("iOS blocked clipboard access. Allow in Settings → Facet → Paste from Other Apps, or paste into the field above using the system menu.")
+            return
+        }
+        luImportToken(raw)
+    }
+
+    private func luImportToken(_ value: String) {
+        let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            statusMessage = L("Clipboard is empty or holds no text.")
             return
         }
         let result = Hotd0g.importTokens(raw)
         paths = Hotd0g.activeTokenPaths
-        if result.consumed > 0 {
-            statusMessage = L("Token imported and activated.")
-        } else {
-            statusMessage = L("Invalid or expired sandbox token.")
-        }
+        statusMessage = result.consumed > 0
+            ? L("Token imported and activated.")
+            : L("Invalid or expired sandbox token.")
     }
 }
 
