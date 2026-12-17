@@ -18,8 +18,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-ipa-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: build-ipa-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build:
