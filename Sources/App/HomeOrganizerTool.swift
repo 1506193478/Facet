@@ -7,6 +7,7 @@
 
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct HomeOrganizerTool: View {
     @EnvironmentObject private var model: HomeOrganizerModel
@@ -1118,6 +1119,71 @@ private struct ModelPickerSheet: View {
     }
 }
 
+// MARK: - Paste-permission-proof text field
+//
+// TrollStore / platform-application builds are pseudo-signed, so iOS has no stable
+// code-signing identity to attach the "Paste from Other Apps" grant to. The Settings
+// toggle is absent and UIPasteboard.general.string returns nil with no prompt — which
+// also breaks the plain SwiftUI TextField long-press -> Paste. UIPasteControl is
+// Apple's official fix: the tap is explicit user intent, so the system performs the
+// paste even when the app's paste access is denied (see NSPasteboardAccessBehavior;
+// user-originated paste-related access is always allowed).
+private struct LuPasteField: UIViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    var isSecure: Bool = false
+    var keyboardType: UIKeyboardType = .default
+
+    func makeCoordinator() -> LuPasteCoordinator { LuPasteCoordinator(self) }
+
+    func makeUIView(context: Context) -> UIStackView {
+        let coord = context.coordinator
+        let field = coord.field
+        field.placeholder = placeholder
+        field.isSecureTextEntry = isSecure
+        field.keyboardType = keyboardType
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.font = UIFont.systemFont(ofSize: 14)
+        field.borderStyle = .roundedRect
+        field.text = text
+        field.addTarget(coord, action: #selector(LuPasteCoordinator.luEditingChanged(_:)), for: .editingChanged)
+
+        let config = UIPasteControl.Configuration()
+        config.displayMode = .iconAndLabel
+        config.baseBackgroundColor = UIColor.systemBlue
+        config.baseForegroundColor = UIColor.white
+        config.cornerStyle = .rounded
+        let paste = UIPasteControl(configuration: config)
+        paste.target = field
+        paste.setContentHuggingPriority(.required, for: .horizontal)
+        paste.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let stack = UIStackView(arrangedSubviews: [field, paste])
+        stack.axis = .horizontal
+        stack.spacing = 8
+        stack.alignment = .center
+        return stack
+    }
+
+    func updateUIView(_ stack: UIStackView, context: Context) {
+        let coord = context.coordinator
+        coord.parent = self
+        let field = coord.field
+        if field.text != text { field.text = text }
+        if field.isSecureTextEntry != isSecure { field.isSecureTextEntry = isSecure }
+        if field.placeholder != placeholder { field.placeholder = placeholder }
+        if field.keyboardType != keyboardType { field.keyboardType = keyboardType }
+    }
+
+    final class LuPasteCoordinator: NSObject {
+        var parent: LuPasteField
+        let field = UITextField()
+        init(_ p: LuPasteField) { self.parent = p; super.init() }
+        @objc func luEditingChanged(_ sender: UITextField) { parent.text = sender.text ?? "" }
+    }
+}
+
 private struct OrganizerAPISettingsSheet: View {
     @EnvironmentObject private var model: HomeOrganizerModel
     @Environment(\.dismiss) private var dismiss
@@ -1172,23 +1238,14 @@ private struct OrganizerAPISettingsSheet: View {
                 }
 
                 Section(L("OpenAI-Compatible API")) {
-                    TextField("Base URL", text: $model.apiConfig.baseURL)
-                        .font(.subheadline.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
+                    LuPasteField(text: $model.apiConfig.baseURL, placeholder: "Base URL", keyboardType: .URL)
 
                     HStack {
-                        Group {
-                            if showKey {
-                                TextField("API Key", text: $model.apiConfig.apiKey)
-                            } else {
-                                SecureField("API Key", text: $model.apiConfig.apiKey)
-                            }
-                        }
-                        .font(.subheadline.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        LuPasteField(
+                            text: $model.apiConfig.apiKey,
+                            placeholder: "API Key",
+                            isSecure: !showKey
+                        )
 
                         if !model.apiConfig.apiKey.isEmpty {
                             Button {
@@ -1205,10 +1262,7 @@ private struct OrganizerAPISettingsSheet: View {
 
                 Section {
                     HStack {
-                        TextField(L("Model ID"), text: $model.apiConfig.model)
-                            .font(.subheadline.monospaced())
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        LuPasteField(text: $model.apiConfig.model, placeholder: L("Model ID"))
 
                         Button {
                             Task { await model.fetchModels() }
