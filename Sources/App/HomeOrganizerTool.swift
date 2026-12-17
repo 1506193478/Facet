@@ -1153,7 +1153,7 @@ private struct LuPasteField: UIViewRepresentable {
         config.displayMode = .iconAndLabel
         config.baseBackgroundColor = UIColor.systemBlue
         config.baseForegroundColor = UIColor.white
-        config.cornerStyle = .rounded
+        config.cornerStyle = .dynamic
         let paste = UIPasteControl(configuration: config)
         paste.target = field
         paste.setContentHuggingPriority(.required, for: .horizontal)
